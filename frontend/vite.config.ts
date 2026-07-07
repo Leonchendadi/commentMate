@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     port: 3000,
+    allowedHosts: ['lightbot.cloud', 'www.lightbot.cloud', '10.3.4.13', '100.84.74.73'],
     proxy: {
       '/api': {
         target: 'http://localhost:8000',

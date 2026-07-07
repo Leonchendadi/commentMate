@@ -94,6 +94,7 @@ Thumbs.db
 config/local.yaml
 config/production.yaml
 *.db
+.data/
 
 # Local runtime/session artifacts (do not commit)
 docs/handover/agent-*.md
@@ -101,6 +102,7 @@ docs/worklog/agent-*.md
 
 # Node
 node_modules/
+.vite/
 
 # Misc
 uv.lock

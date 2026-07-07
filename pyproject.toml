@@ -83,3 +83,4 @@ warn_unused_configs = true
 testpaths = ["tests"]
 asyncio_mode = "auto"
 addopts = "-v --cov=commentmate --cov-report=term-missing"
+pythonpath = ["src"]
