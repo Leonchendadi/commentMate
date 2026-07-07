@@ -48,7 +48,7 @@ run:
 	python examples/basic_usage.py
 
 api:
-	uicorn commentmate.api.server:app --reload --host 0.0.0.0 --port 8000
+	uvicorn commentmate.api.server:app --reload --host 0.0.0.0 --port 8000
 
 frontend:
 	cd frontend && npx vite --host 0.0.0.0 --port 3000
