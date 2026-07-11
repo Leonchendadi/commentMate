@@ -1,5 +1,11 @@
 # commentMate MVP0 生产部署
 
+相关文档：
+
+- 接手与故障诊断：`docs/operations/prod-onboarding.md`
+- 业务手测与运营 QA：`docs/operations/prod-business-manual-test.md`
+- 本次实施记录：`docs/WORKLOG.md`
+
 ## 拓扑
 
 公网流量经 Cloudflare 到新加坡入口，再通过 Tailscale 到当前 PROD。PostgreSQL 和应用进程只位于当前 PROD，应用 API 不直接监听公网地址。
