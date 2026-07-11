@@ -1,6 +1,31 @@
 import json
+from unittest.mock import patch
 
-from commentmate.utils.trip_reviews import parse_trip_reviews, write_reviews
+from commentmate.utils.trip_reviews import fetch_trip_reviews, parse_trip_reviews, write_reviews
+
+
+def test_fetch_trip_reviews_does_not_inherit_system_proxy() -> None:
+    page = _next_payload_page(
+        'J0:["$",null,'
+        + json.dumps(
+            {
+                "hotelDetailResponse": {
+                    "hotelBaseInfo": {"nameInfo": {"name": "Source Hotel"}}
+                },
+                "commentList": [{"content": "Room was clean and service was helpful."}],
+            }
+        )
+        + "]"
+    )
+    with patch("commentmate.utils.trip_reviews.httpx.Client") as client:
+        client.return_value.__enter__.return_value.get.return_value.status_code = 200
+        client.return_value.__enter__.return_value.get.return_value.text = page
+        response = client.return_value.__enter__.return_value.get.return_value
+        response.raise_for_status.return_value = None
+
+        fetch_trip_reviews("https://sg.trip.com/hotels/detail/example")
+
+    assert client.call_args.kwargs["trust_env"] is False
 
 
 def test_parse_trip_reviews_keeps_only_hotel_name_and_content() -> None:

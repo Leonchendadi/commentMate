@@ -100,7 +100,30 @@ $CM clear-trial-events
 
 命令要求输入 `CLEAR` 二次确认。该操作删除二维码、访问和复制事件，保留账号、门店、卖点和评价库存。
 
-## 4. 运维 QA
+## 4. 评论素材操作
+
+素材命令只写独立暂存表，不会直接改变顾客可见评价。
+
+```bash
+$CM materials trip-preview '<Trip.com酒店URL>' --hotel '<来源酒店>'
+$CM materials trip-import '<Trip.com酒店URL>' --hotel '<来源酒店>'
+$CM materials meituan-preview /path/to/input.md --hotel '<来源酒店>'
+$CM materials meituan-import /path/to/input.md --hotel '<来源酒店>'
+$CM materials stats
+$CM materials export /path/to/materials.jsonl --limit 100
+```
+
+必须先 preview，检查通过、重复和拒绝计数后再 import。Trip.com 每次固定最多 10 条；美团解析文件内全部高置信度评论。重复导入是幂等操作，新增数应为 0。
+
+导出文件已存在时命令拒绝覆盖。如果 JSONL 已成功落盘但数据库状态未更新，执行：
+
+```bash
+$CM materials recover-export /path/to/materials.jsonl
+```
+
+不要编辑已导出的 JSONL 后再恢复。素材达到 `exported` 仍不是可展示评论，第一阶段禁止直接插入正式 `reviews` 表。
+
+## 5. 运维 QA
 
 ### Q：如何增加一个“账号-酒店”？
 

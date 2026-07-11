@@ -13,8 +13,26 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    Base.metadata.create_all(bind=op.get_bind())
+    bind = op.get_bind()
+    for table_name in (
+        "stores",
+        "accounts",
+        "login_sessions",
+        "qrcodes",
+        "visits",
+        "reviews",
+    ):
+        Base.metadata.tables[table_name].create(bind=bind)
 
 
 def downgrade() -> None:
-    Base.metadata.drop_all(bind=op.get_bind())
+    bind = op.get_bind()
+    for table_name in (
+        "reviews",
+        "visits",
+        "qrcodes",
+        "login_sessions",
+        "accounts",
+        "stores",
+    ):
+        Base.metadata.tables[table_name].drop(bind=bind)

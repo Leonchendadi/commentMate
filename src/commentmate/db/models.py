@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -65,3 +65,35 @@ class Review(Base):
     tone: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     fallback: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ImportBatch(Base):
+    __tablename__ = "material_import_batches"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_platform: Mapped[str] = mapped_column(String(20), index=True)
+    source_reference_hash: Mapped[str] = mapped_column(String(64), index=True)
+    source_hotel: Mapped[str] = mapped_column(String(200))
+    parsed_count: Mapped[int] = mapped_column(Integer)
+    accepted_count: Mapped[int] = mapped_column(Integer)
+    inserted_count: Mapped[int] = mapped_column(Integer)
+    exact_duplicate_count: Mapped[int] = mapped_column(Integer)
+    near_duplicate_count: Mapped[int] = mapped_column(Integer)
+    rejected_count: Mapped[int] = mapped_column(Integer)
+    rejection_counts: Mapped[dict[str, int]] = mapped_column(JSON)
+    result: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ReviewMaterial(Base):
+    __tablename__ = "review_materials"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    body: Mapped[str] = mapped_column(Text)
+    source_platform: Mapped[str] = mapped_column(String(20), index=True)
+    source_hotel: Mapped[str] = mapped_column(String(200))
+    exact_fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    similarity_fingerprint: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(32), index=True)
+    import_batch_id: Mapped[str] = mapped_column(ForeignKey("material_import_batches.id"))
+    export_batch_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

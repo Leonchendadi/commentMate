@@ -143,6 +143,7 @@ def _fetch_page(
         headers=DEFAULT_HEADERS,
         follow_redirects=True,
         timeout=timeout_seconds,
+        trust_env=False,
     ) as client:
         for attempt in range(retries + 1):
             if attempt > 0:

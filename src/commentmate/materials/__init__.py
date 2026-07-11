@@ -1,0 +1,1 @@
+"""Review material aggregation domain."""
