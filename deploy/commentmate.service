@@ -1,0 +1,22 @@
+[Unit]
+Description=commentMate MVP0 API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=commentmate
+Group=commentmate
+WorkingDirectory=/opt/commentmate/app
+EnvironmentFile=/etc/commentmate/commentmate.env
+ExecStart=/opt/commentmate/venv/bin/uvicorn commentmate.api.server:app --host 127.0.0.1 --port 8100 --workers 2 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/commentmate
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

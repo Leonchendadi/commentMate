@@ -1,6 +1,13 @@
 # commentMate
 
-酒店移动端好评辅助工具。MVP0 dev 环境已实现前台选卖点生成二维码、顾客扫码选择候选好评、复制评价、后台记录生成/扫码/复制统计的闭环。
+酒店移动端好评辅助工具。MVP0 已实现门店账号登录、前台选卖点生成二维码、顾客扫码选择候选好评、复制评价，以及生成/扫码/复制统计闭环。
+
+## PROD 地址
+
+- 正式入口：`https://www.ticlaw.cloud/`
+- 健康检查：`https://www.ticlaw.cloud/api/health`
+
+生产链路和运营命令见 `docs/operations/prod-deployment.md`。前台初始密码只保存在 PROD 的 root 权限文件 `/etc/commentmate/frontdesk-initial-password`，不得提交到仓库。
 
 ## Dev 地址
 
