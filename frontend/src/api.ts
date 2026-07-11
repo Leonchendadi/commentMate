@@ -6,6 +6,7 @@ const apiBaseUrl =
 
 export const api = axios.create({
   baseURL: apiBaseUrl,
+  withCredentials: true,
 })
 
 export interface SellingPoint {
@@ -64,6 +65,19 @@ export interface StatsPayload {
 interface ApiResponse<T> {
   success: boolean
   data: T
+}
+
+export async function login(phone: string, password: string): Promise<void> {
+  await api.post('/api/auth/login', { phone, password })
+}
+
+export async function hasSession(): Promise<boolean> {
+  try {
+    const response = await api.get<ApiResponse<{ authenticated: boolean }>>('/api/auth/session')
+    return response.data.data.authenticated
+  } catch {
+    return false
+  }
 }
 
 export async function getCurrentStore(): Promise<StorePayload> {

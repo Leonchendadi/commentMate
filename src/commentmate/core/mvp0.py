@@ -42,7 +42,7 @@ REVIEW_TEMPLATES: tuple[ReviewTemplate, ...] = (
         "r001",
         DEFAULT_STORE_ID,
         ("clean", "frontdesk", "parking"),
-        "这次入住体验挺好，房间卫生收拾得比较干净，前台办理入住和退房都很热情。酒店停车也方便，整体住下来比较省心，下次来南宁还会考虑这里。",
+        "这次入住体验挺好，房间卫生收拾得比较干净，前台办理入住和退房都很热情。酒店停车也方便，整体住下来比较省心，下次有机会还会考虑这里。",
         "自然简短",
     ),
     ReviewTemplate(

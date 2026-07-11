@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { createQrCode, getCurrentStore, getStats, type SellingPoint, type StatsPayload } from '../api'
+import { createQrCode, getCurrentStore, type SellingPoint } from '../api'
 
 const router = useRouter()
 const storeName = ref('加载中')
 const sellingPoints = ref<SellingPoint[]>([])
 const selectedIds = ref<string[]>([])
-const stats = ref<StatsPayload | null>(null)
 const loading = ref(true)
 const generating = ref(false)
 const error = ref('')
@@ -19,6 +18,7 @@ function togglePoint(pointId: string) {
     selectedIds.value = selectedIds.value.filter((id) => id !== pointId)
     return
   }
+  if (selectedIds.value.length >= 3) return
   selectedIds.value = [...selectedIds.value, pointId]
 }
 
@@ -38,11 +38,10 @@ async function generateQrCode() {
 
 onMounted(async () => {
   try {
-    const [store, summary] = await Promise.all([getCurrentStore(), getStats()])
+    const store = await getCurrentStore()
     storeName.value = store.name
     sellingPoints.value = store.sellingPoints
     selectedIds.value = store.defaultSellingPointIds
-    stats.value = summary
   } catch {
     error.value = '无法连接服务，请确认 API 已启动。'
   } finally {
@@ -78,30 +77,18 @@ onMounted(async () => {
             :key="point.id"
             type="button"
             class="h-14 rounded-lg border px-4 text-left text-base font-medium transition"
+            :disabled="selectedIds.length >= 3 && !selectedIds.includes(point.id)"
             :class="
               selectedIds.includes(point.id)
                 ? 'border-[#227c57] bg-[#227c57] text-white shadow-sm'
-                : 'border-[#dfd7ca] bg-white text-[#1e2722]'
+                : selectedIds.length >= 3
+                  ? 'border-[#e5dfd5] bg-[#f2efe9] text-[#9aa09b]'
+                  : 'border-[#dfd7ca] bg-white text-[#1e2722]'
             "
             @click="togglePoint(point.id)"
           >
             {{ point.name }}
           </button>
-        </div>
-      </section>
-
-      <section v-if="stats" class="mt-5 grid grid-cols-3 gap-2 text-center">
-        <div class="rounded-lg border border-[#dfd7ca] bg-white py-3">
-          <p class="text-xl font-semibold">{{ stats.qrcodeCount }}</p>
-          <p class="text-xs text-[#6c756f]">生成</p>
-        </div>
-        <div class="rounded-lg border border-[#dfd7ca] bg-white py-3">
-          <p class="text-xl font-semibold">{{ stats.scanCount }}</p>
-          <p class="text-xs text-[#6c756f]">扫码</p>
-        </div>
-        <div class="rounded-lg border border-[#dfd7ca] bg-white py-3">
-          <p class="text-xl font-semibold">{{ stats.copyCount }}</p>
-          <p class="text-xs text-[#6c756f]">复制</p>
         </div>
       </section>
 
@@ -119,6 +106,7 @@ onMounted(async () => {
           {{ generating ? '正在生成...' : '生成顾客扫码二维码' }}
         </button>
       </div>
+      <p class="pt-4 text-center text-xs text-[#788078]">commentMate</p>
     </section>
   </main>
 </template>

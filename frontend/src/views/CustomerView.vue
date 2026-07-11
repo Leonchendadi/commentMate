@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { copyReview, createVisit, getVisit, type ReviewCandidate, type VisitPayload } from '../api'
+import { copyText } from '../utils/copyText'
 
 const route = useRoute()
 const router = useRouter()
@@ -32,26 +33,6 @@ async function copySelectedReview() {
   }
 }
 
-async function copyText(text: string) {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(text)
-    return
-  }
-
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.setAttribute('readonly', 'true')
-  textarea.style.position = 'fixed'
-  textarea.style.opacity = '0'
-  document.body.appendChild(textarea)
-  textarea.select()
-  const copied = document.execCommand('copy')
-  document.body.removeChild(textarea)
-  if (!copied) {
-    throw new Error('copy failed')
-  }
-}
-
 onMounted(async () => {
   try {
     const existingVisitId = sessionStorage.getItem(`commentmate:${route.params.qrId}`)
@@ -74,6 +55,7 @@ onMounted(async () => {
         <p class="text-sm text-[#6c756f]">{{ visit.storeName }}</p>
         <h1 class="mt-1 text-2xl font-semibold">选一条喜欢的评价</h1>
         <p class="mt-2 text-sm leading-6 text-[#6c756f]">复制后回到您的订单评价页粘贴即可。</p>
+        <p class="mt-2 text-sm font-medium text-[#435047]">请选择符合您真实入住体验的内容。</p>
       </header>
 
       <section v-if="visit" class="mt-5 space-y-3">
@@ -107,6 +89,7 @@ onMounted(async () => {
           {{ copying ? '正在复制...' : '复制选中的评价' }}
         </button>
       </div>
+      <p class="pt-4 text-center text-xs text-[#788078]">commentMate</p>
     </section>
   </main>
 </template>
