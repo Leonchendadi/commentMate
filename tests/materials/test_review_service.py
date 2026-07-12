@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from commentmate.core.mvp0 import DEFAULT_STORE_ID
+from commentmate.db.models import Base, ImportBatch, Review, ReviewMaterial
+from commentmate.services.material_review import (
+    MaterialReviewService,
+    ReviewSuggestion,
+    validate_review_suggestion,
+)
+
+
+@pytest.fixture
+def review_service(tmp_path: Path) -> MaterialReviewService:
+    database_url = f"sqlite:///{tmp_path / 'review-service.db'}"
+    engine = create_engine(database_url)
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        batch = ImportBatch(
+            id="batch-1",
+            source_platform="meituan",
+            source_reference_hash="source-hash",
+            source_hotel="来源酒店",
+            parsed_count=3,
+            accepted_count=3,
+            inserted_count=3,
+            exact_duplicate_count=0,
+            near_duplicate_count=0,
+            rejected_count=0,
+            rejection_counts={},
+            result="completed",
+        )
+        db.add(batch)
+        db.add_all(
+            [
+                ReviewMaterial(
+                    id="mat-1",
+                    body="房间很干净，前台很热情，整体住下来比较省心，停车也方便。",
+                    source_platform="meituan",
+                    source_hotel="来源酒店",
+                    exact_fingerprint="fingerprint-1",
+                    similarity_fingerprint="similarity-1",
+                    status="pending_rewrite",
+                    import_batch_id=batch.id,
+                ),
+                ReviewMaterial(
+                    id="mat-2",
+                    body="位置方便，晚上休息安静，房间收拾得整洁，适合短住和出差。",
+                    source_platform="trip",
+                    source_hotel="来源酒店",
+                    exact_fingerprint="fingerprint-2",
+                    similarity_fingerprint="similarity-2",
+                    status="pending_rewrite",
+                    import_batch_id=batch.id,
+                ),
+                ReviewMaterial(
+                    id="mat-3",
+                    body="已经通过的素材不应该再次出现在待审核列表里。",
+                    source_platform="trip",
+                    source_hotel="来源酒店",
+                    exact_fingerprint="fingerprint-3",
+                    similarity_fingerprint="similarity-3",
+                    status="approved",
+                    import_batch_id=batch.id,
+                ),
+            ]
+        )
+        db.commit()
+    return MaterialReviewService(database_url)
+
+
+def test_pending_materials_are_limited_and_sorted(review_service: MaterialReviewService) -> None:
+    materials = review_service.list_pending_materials(limit=1)
+
+    assert [item.id for item in materials] == ["mat-1"]
+
+
+def test_publish_review_creates_review_and_marks_material_approved(
+    review_service: MaterialReviewService,
+) -> None:
+    suggestion = ReviewSuggestion(
+        body="房间干净，前台接待热情，停车方便，整个入住过程比较顺畅。",
+        selling_point_ids=["clean", "frontdesk", "parking"],
+        tone="自然简短",
+    )
+
+    published = review_service.publish_review("mat-1", suggestion)
+
+    assert published.id == "approved_mat-1"
+    with Session(review_service.engine) as db:
+        review = db.get(Review, "approved_mat-1")
+        material = db.get(ReviewMaterial, "mat-1")
+    assert review is not None
+    assert review.store_id == DEFAULT_STORE_ID
+    assert review.body == suggestion.body
+    assert review.selling_point_ids == suggestion.selling_point_ids
+    assert review.tone == suggestion.tone
+    assert review.enabled is True
+    assert review.fallback is False
+    assert material is not None
+    assert material.status == "approved"
+
+
+def test_publish_review_is_idempotent_for_same_material(
+    review_service: MaterialReviewService,
+) -> None:
+    first = ReviewSuggestion(
+        body="房间收拾得干净，前台服务热情，停车也比较方便，整体体验不错。",
+        selling_point_ids=["clean", "frontdesk", "parking"],
+        tone="自然简短",
+    )
+    second = ReviewSuggestion(
+        body="房间卫生不错，前台沟通顺畅，停车省心，短住体验比较轻松。",
+        selling_point_ids=["clean", "frontdesk", "parking"],
+        tone="口语化",
+    )
+
+    review_service.publish_review("mat-1", first)
+    review_service.publish_review("mat-1", second)
+
+    with Session(review_service.engine) as db:
+        reviews = list(db.scalars(select(Review).where(Review.id == "approved_mat-1")))
+        material = db.get(ReviewMaterial, "mat-1")
+    assert len(reviews) == 1
+    assert reviews[0].body == second.body
+    assert reviews[0].tone == second.tone
+    assert material is not None
+    assert material.status == "approved"
+
+
+def test_validate_review_suggestion_rejects_unknown_fields() -> None:
+    with pytest.raises(ValueError, match="unknown selling point"):
+        validate_review_suggestion(
+            ReviewSuggestion(
+                body="这条评论正文足够长，可以进入正式评论校验。",
+                selling_point_ids=["unknown"],
+                tone="自然简短",
+            )
+        )
+
+    with pytest.raises(ValueError, match="unsupported tone"):
+        validate_review_suggestion(
+            ReviewSuggestion(
+                body="这条评论正文足够长，可以进入正式评论校验。",
+                selling_point_ids=["clean"],
+                tone="未知语气",
+            )
+        )
+
+
+def test_openai_review_suggester_requires_all_llm_settings(monkeypatch: object) -> None:
+    from commentmate.services.material_review import OpenAIReviewSuggester
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+
+    with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+        OpenAIReviewSuggester()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    with pytest.raises(ValueError, match="OPENAI_MODEL"):
+        OpenAIReviewSuggester()
+
+    monkeypatch.setenv("OPENAI_MODEL", "mimo-v2.5")
+    with pytest.raises(ValueError, match="OPENAI_BASE_URL"):
+        OpenAIReviewSuggester()

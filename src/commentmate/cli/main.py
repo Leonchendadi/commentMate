@@ -11,6 +11,12 @@ from pathlib import Path
 from commentmate.core.mvp0 import DEFAULT_STORE_ID
 from commentmate.materials.sources.meituan import parse_meituan_markdown
 from commentmate.materials.store import MaterialReport, MaterialStore
+from commentmate.runtime_env import load_runtime_env
+from commentmate.services.material_review import (
+    MaterialReviewService,
+    OpenAIReviewSuggester,
+    ReviewSuggestion,
+)
 from commentmate.services.mvp0_store import Mvp0Store
 from commentmate.utils.trip_reviews import fetch_trip_reviews
 
@@ -30,7 +36,74 @@ def _print_report(report: MaterialReport) -> None:
     print(json.dumps(report.__dict__, ensure_ascii=False, indent=2))
 
 
+def _print_review_suggestion(suggestion: ReviewSuggestion) -> None:
+    print(f"建议正文: {suggestion.body}")
+    print(f"建议卖点: {', '.join(suggestion.selling_point_ids)}")
+    print(f"建议语气: {suggestion.tone}")
+
+
+def _edit_review_suggestion(suggestion: ReviewSuggestion) -> ReviewSuggestion:
+    body = input(f"正文[{suggestion.body}]: ").strip() or suggestion.body
+    selling_points = input(
+        f"卖点IDs，逗号分隔[{', '.join(suggestion.selling_point_ids)}]: "
+    ).strip()
+    tone = input(f"语气[{suggestion.tone}]: ").strip() or suggestion.tone
+    if selling_points:
+        selling_point_ids = [item.strip() for item in selling_points.split(",") if item.strip()]
+    else:
+        selling_point_ids = suggestion.selling_point_ids
+    return ReviewSuggestion(body=body, selling_point_ids=selling_point_ids, tone=tone)
+
+
+def _run_material_review(
+    database_url: str,
+    limit: int,
+    *,
+    openai_api_key: str | None = None,
+    openai_model: str | None = None,
+    openai_base_url: str | None = None,
+) -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key=openai_api_key,
+        model=openai_model,
+        base_url=openai_base_url,
+    )
+    review_service = MaterialReviewService(database_url, suggester=suggester)
+    materials = review_service.list_pending_materials(limit=limit)
+    if not materials:
+        print("没有待审核的 pending_rewrite 素材。")
+        return
+    for index, material in enumerate(materials, start=1):
+        header = (
+            f"\n[{index}/{len(materials)}] {material.id} "
+            f"({material.source_platform}/{material.source_hotel})"
+        )
+        print(header)
+        print(material.body)
+        suggestion = review_service.build_suggestion(material)
+        _print_review_suggestion(suggestion)
+        final_suggestion: ReviewSuggestion | None = None
+        while True:
+            action = input("选择操作 [1=接受 2=修改后接受 3=跳过]: ").strip()
+            if action == "1":
+                final_suggestion = suggestion
+                break
+            if action == "2":
+                final_suggestion = _edit_review_suggestion(suggestion)
+                break
+            if action == "3":
+                final_suggestion = None
+                break
+            print("无效输入，请输入 1、2 或 3。")
+        if final_suggestion is None:
+            print(f"已跳过 {material.id}")
+            continue
+        published = review_service.publish_review(material.id, final_suggestion)
+        print(f"已发布 {published.id}")
+
+
 def main() -> None:
+    load_runtime_env()
     parser = argparse.ArgumentParser(prog="commentmate")
     parser.add_argument("--database-url", default=os.environ.get("COMMENTMATE_DATABASE_URL"))
     sub = parser.add_subparsers(dest="command", required=True)
@@ -54,6 +127,11 @@ def main() -> None:
     export_materials.add_argument("--limit", type=int, required=True)
     recover_materials = material_sub.add_parser("recover-export")
     recover_materials.add_argument("input", type=Path)
+    review_materials = material_sub.add_parser("review")
+    review_materials.add_argument("--limit", type=int, default=10)
+    review_materials.add_argument("--openai-api-key")
+    review_materials.add_argument("--openai-model")
+    review_materials.add_argument("--openai-base-url")
     args = parser.parse_args()
     if not args.database_url:
         parser.error("set COMMENTMATE_DATABASE_URL or pass --database-url")
@@ -95,6 +173,14 @@ def main() -> None:
         elif command == "recover-export":
             recovered_count = material_store.recover_export(args.input)
             print(json.dumps({"recovered_count": recovered_count}))
+        elif command == "review":
+            _run_material_review(
+                args.database_url,
+                min(args.limit, 10),
+                openai_api_key=args.openai_api_key,
+                openai_model=args.openai_model,
+                openai_base_url=args.openai_base_url,
+            )
         return
     store = Mvp0Store(args.database_url)
     if args.command == "rename-store":

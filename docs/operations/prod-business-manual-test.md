@@ -49,7 +49,7 @@
 
 ## 3. 业务运营命令
 
-在当前 PROD 执行命令前加载环境：
+当前命令会自动读取 `/etc/commentmate/commentmate.env`。如果只是按正式配置执行，不需要手工 `source`。需要临时覆盖时，再先加载或导出环境：
 
 ```bash
 set -a
@@ -111,6 +111,7 @@ $CM materials meituan-preview /path/to/input.md --hotel '<来源酒店>'
 $CM materials meituan-import /path/to/input.md --hotel '<来源酒店>'
 $CM materials stats
 $CM materials export /path/to/materials.jsonl --limit 100
+$CM materials review --limit 10
 ```
 
 必须先 preview，检查通过、重复和拒绝计数后再 import。Trip.com 每次固定最多 10 条；美团解析文件内全部高置信度评论。重复导入是幂等操作，新增数应为 0。
@@ -122,6 +123,37 @@ $CM materials recover-export /path/to/materials.jsonl
 ```
 
 不要编辑已导出的 JSONL 后再恢复。素材达到 `exported` 仍不是可展示评论，第一阶段禁止直接插入正式 `reviews` 表。
+
+如果需要把素材审核后发布到正式评价库，使用：
+
+```bash
+$CM materials review --limit 10
+$CM materials review --limit 10 --openai-model mimo-v2.5 --openai-base-url https://api.xiaomimimo.com/v1
+```
+
+正式环境的当前 LLM 配置口径为：
+
+```bash
+OPENAI_MODEL=mimo-v2.5
+OPENAI_BASE_URL=https://api.xiaomimimo.com/v1
+OPENAI_API_KEY=<当前 PROD 密钥>
+```
+
+其中 3 项都视为必填。命令会按以下优先级取值：
+
+1. `materials review` 的命令行参数
+2. 当前进程环境变量
+3. 自动加载的 `.env` 或 `/etc/commentmate/commentmate.env`
+
+缺少任一项时，审核命令会直接报错，不再使用代码内置默认值。
+
+命令会按创建顺序读取最多 10 条 `pending_rewrite` 素材，逐条展示原文，并由 LLM 给出正式评论正文、卖点和语气的默认建议。管理员对每条素材可选择：
+
+- `1`：直接接受建议并发布
+- `2`：修改建议后再发布
+- `3`：跳过本条，保留在 `pending_rewrite`
+
+只有确认接受后，系统才会把评论写入正式 `reviews` 表，并把对应素材标记为 `approved`。LLM 建议可能误判卖点或润色过度，发布前必须人工最终确认。
 
 ## 5. 运维 QA
 

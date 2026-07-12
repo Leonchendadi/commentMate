@@ -22,7 +22,25 @@
 
 ## 运营命令
 
-所有命令先加载 `/etc/commentmate/commentmate.env`，再使用 `/opt/commentmate/venv/bin/commentmate`。
+`commentmate` 在启动时会自动读取 `/etc/commentmate/commentmate.env`。本地开发时还会自动读取项目根目录 `.env`。同名配置优先级为：
+
+1. 命令行参数
+2. 当前进程环境变量
+3. 自动加载的 env 文件
+
+LLM 审核命令要求以下变量全部存在：
+
+- `OPENAI_API_KEY`
+- `OPENAI_MODEL`
+- `OPENAI_BASE_URL`
+
+当前 PROD 的基线配置口径：
+
+```bash
+OPENAI_MODEL=mimo-v2.5
+OPENAI_BASE_URL=https://api.xiaomimimo.com/v1
+OPENAI_API_KEY=<当前 PROD 密钥>
+```
 
 - `rename-store <名称>`：修改当前门店展示名称。
 - `reset-password`：交互式重置前台密码。
