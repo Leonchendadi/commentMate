@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from commentmate.core.mvp0 import selling_point_names
 from commentmate.db.models import QrCode, Visit
+from commentmate.runtime_env import load_runtime_env
 from commentmate.services.mvp0_store import AuthenticatedAccount, Mvp0Store
 
 SESSION_COOKIE = "commentmate_session"
@@ -66,6 +67,7 @@ def iso_utc(value: datetime) -> str:
 
 
 def create_app(database_url: str | None = None, initial_password: str | None = None) -> FastAPI:
+    load_runtime_env()
     app = FastAPI(title="commentMate MVP0 API")
     app.add_middleware(
         CORSMiddleware,
