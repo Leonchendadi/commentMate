@@ -44,7 +44,13 @@ def load_runtime_env(
     project_env = root / ".env"
     original_keys = set(os.environ)
 
-    if system_path is not None and system_path.exists():
+    system_exists = False
+    if system_path is not None:
+        try:
+            system_exists = system_path.exists()
+        except PermissionError:
+            system_exists = False
+    if system_exists:
         _apply_dotenv(dict(dotenv_values(system_path)), original_keys, override=False)
     if project_env.exists():
         _apply_dotenv(dict(dotenv_values(project_env)), original_keys, override=True)
