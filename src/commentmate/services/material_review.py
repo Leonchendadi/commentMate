@@ -14,6 +14,16 @@ from commentmate.core.mvp0 import DEFAULT_STORE_ID, REVIEW_TEMPLATES, SELLING_PO
 from commentmate.db.models import Review, ReviewMaterial
 
 MIN_REVIEW_BODY_LENGTH = 20
+MAX_REWRITE_SHRINK_RATIO = 0.8
+VOICE_MARKERS = (
+    "老板大气",
+    "五星好评",
+    "真的是",
+    "审美在线",
+    "物超所值",
+    "性价比超高",
+    "超出预期",
+)
 
 
 @dataclass(frozen=True)
@@ -49,6 +59,26 @@ def validate_review_suggestion(suggestion: ReviewSuggestion) -> None:
         raise ValueError(f"unknown selling point: {unknown[0]}")
     if suggestion.tone not in allowed_tones():
         raise ValueError(f"unsupported tone: {suggestion.tone}")
+
+
+def _normalize_for_length_check(text: str) -> str:
+    return "".join(char for char in text if not char.isspace())
+
+
+def _missing_voice_markers(source: str, suggestion: str) -> list[str]:
+    return [marker for marker in VOICE_MARKERS if marker in source and marker not in suggestion]
+
+
+def _should_preserve_source_body(source: str, suggestion: str) -> bool:
+    source_body = source.strip()
+    suggestion_body = suggestion.strip()
+    if not source_body or source_body == suggestion_body:
+        return False
+    if _missing_voice_markers(source_body, suggestion_body):
+        return True
+    source_length = len(_normalize_for_length_check(source_body))
+    suggestion_length = len(_normalize_for_length_check(suggestion_body))
+    return source_length >= 40 and suggestion_length < source_length * MAX_REWRITE_SHRINK_RATIO
 
 
 class OpenAIReviewSuggester:
@@ -89,6 +119,12 @@ class OpenAIReviewSuggester:
             response.raise_for_status()
         payload = response.json()
         suggestion = ReviewSuggestion(**json.loads(self._extract_text(payload)))
+        if _should_preserve_source_body(material.body, suggestion.body):
+            suggestion = ReviewSuggestion(
+                body=material.body.strip(),
+                selling_point_ids=suggestion.selling_point_ids,
+                tone=suggestion.tone,
+            )
         validate_review_suggestion(suggestion)
         return suggestion
 
@@ -97,9 +133,12 @@ class OpenAIReviewSuggester:
         points = ", ".join(sorted(allowed_selling_point_ids()))
         tones = ", ".join(sorted(allowed_tones()))
         return (
-            "你是酒店好评审核助手。基于提供的原始素材，生成一条可以进入正式评论库的建议。"
+            "你是酒店好评审核助手。基于提供的原始素材，做一条最小幅度修订的正式评论建议。"
             "要求：保持事实保守，不添加素材里没有的设施承诺，不夸大，不要出现平台名、用户名或隐私。"
-            "正文保持自然中文，尽量接近原意，可做轻微润色。"
+            "正文必须以原文优先，尽量保留原句顺序和措辞；如果原文已经基本通顺，只做标点、空格和明显病句修正。"
+            "保留原文里有人说话感的口语表达和情绪尾巴，例如感叹、强调和自然口语评价。"
+            "不要为了更像成品文案而重写，不要删弱这些表达。"
+            "只有在涉及隐私、平台名、用户名、明显不通顺或事实风险时，才允许删除或替换对应片段。"
             "只输出 JSON 对象，不要输出 Markdown。"
             f"selling_point_ids 只能从这些值里选择：{points}。"
             f"tone 只能从这些值里选择：{tones}。"
