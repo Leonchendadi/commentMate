@@ -1,5 +1,61 @@
 # commentMate 工作日志
 
+## 2026-07-13：CLI 审核环境去误导与 DeepSeek 切换收尾
+
+### 目标与问题
+
+- 清理 PROD 主机仓库根目录 `.env` 中会把 CLI 静默带到 `sqlite:///./commentmate-dev.db` 的误导配置。
+- 确认评论审核 CLI 已切到 DeepSeek 官方兼容格式，并把生产运维文档从旧的 `mimo-v2.5` / `api.xiaomimimo.com` 口径更新为 DeepSeek。
+- 消除在仓库本地 `.venv` 直接运行 `commentmate` 时容易触发的 `No module named 'psycopg'` 问题。
+
+### 已完成
+
+- 将审核服务的 LLM 调用从 `POST /responses` + `input` 切换为 DeepSeek 官方兼容的 `POST /chat/completions` + `messages` + `response_format={"type":"json_object"}`，并兼容解析 `choices[].message.content`。
+- 补充并通过审核服务回归测试，锁定 DeepSeek 请求路径、请求体和响应解析。
+- 移除根目录 `.env` 的 `COMMENTMATE_DATABASE_URL=sqlite:///./commentmate-dev.db`，改为注释说明：在 PROD 主机上不要在仓库根目录 `.env` 设置数据库地址；生产审核应 source `/etc/commentmate/commentmate.env` 或直接使用 `comm-approve`。
+- 移除 API 服务和 Alembic 的 SQLite 隐式兜底：`create_app()` 现在必须显式传入 `database_url` 或设置 `COMMENTMATE_DATABASE_URL`，`alembic.ini` 也不再内置 SQLite 地址。
+- 同步更新 `.env.example`，去掉默认 SQLite 数据库地址，并将 LLM 示例口径改为 `deepseek-v4-flash` + `https://api.deepseek.com`。
+- 更新生产文档：
+  - `docs/operations/prod-deployment.md`：改为 DeepSeek 基线配置，并加入 `comm-approve` 作为审核入口。
+  - `docs/operations/prod-business-manual-test.md`：改为 `comm-approve` 命令、DeepSeek 配置口径，并强调只复制 `OPENAI_*` 三项，不要覆盖生产 `COMMENTMATE_DATABASE_URL`。
+- 在当前机器创建系统级快捷命令 `/usr/local/bin/comm-approve`，等价于进入 `/opt/commentmate/app`、source `/etc/commentmate/commentmate.env` 后执行 `/opt/commentmate/venv/bin/commentmate materials review --limit 10`。
+- 使用 `./.venv/bin/pip install -e '.[dev,api]'` 为仓库本地 Python 3.11 虚拟环境补齐 `psycopg`，使 `./.venv/bin/commentmate` 在 source 生产 env 后也能直连 PostgreSQL，不再因缺包失败。
+
+### 本次涉及文件
+
+- 代码：
+  - `src/commentmate/services/material_review.py`
+  - `tests/materials/test_review_service.py`
+- 配置与文档：
+  - `.env`（本地忽略文件，未入库）
+  - `.env.example`
+  - `docs/operations/prod-deployment.md`
+  - `docs/operations/prod-business-manual-test.md`
+  - `/usr/local/bin/comm-approve`（系统脚本，未入库）
+
+### 验证结果
+
+- `./.venv/bin/pytest tests/materials/test_review_service.py tests/test_cli_review.py -q`
+  - 7 passed。
+- `./.venv/bin/python - <<'PY' ... find_spec('psycopg') ... PY`
+  - `psycopg True`，本地 `.venv` 已补齐 PostgreSQL 驱动。
+- `set -a; source /etc/commentmate/commentmate.env; set +a; ./.venv/bin/commentmate materials stats`
+  - 成功读取生产 PostgreSQL，当前素材状态为 `approved=9`、`pending_rewrite=121`。
+- `comm-approve --limit 1`
+  - 成功进入审核交互；验证时选择 `3` 跳过，未改动正式评论库。
+
+### 事故与经验
+
+- 本次切换 DeepSeek 时，先后暴露出两个独立问题：
+  1. 代码最初仍按 `Responses API` 形状请求，和 DeepSeek 官方文档不兼容。
+  2. 人工复制 API key 时曾把错误 key 写入 `/etc/commentmate/commentmate.env`，导致多次 401。
+- 后续同步 LLM 配置时，必须只改 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_BASE_URL`，并在开始正式审核前做一次只读验证，避免把数据库地址或错误密钥一起带入生产命令。
+
+### 当前建议
+
+- 在当前 PROD 主机上，人工审核统一使用 `comm-approve`，不要再从仓库根目录 `.env` 直接启动审核 CLI。
+- 任何需要手动探活或查询生产库的仓库内命令，先 source `/etc/commentmate/commentmate.env`，再调用 `./.venv/bin/commentmate` 或 `./.venv/bin/python`。
+
 ## 2026-07-11：评论素材聚合第一阶段
 
 ### 目标与决策

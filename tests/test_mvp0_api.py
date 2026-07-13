@@ -36,6 +36,13 @@ def test_frontdesk_routes_require_login(client: TestClient) -> None:
     assert client.get("/api/stats/summary").status_code == 401
 
 
+def test_create_app_requires_explicit_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("COMMENTMATE_DATABASE_URL", raising=False)
+
+    with pytest.raises(ValueError, match="COMMENTMATE_DATABASE_URL"):
+        create_app(initial_password="test-password")
+
+
 def test_login_and_frontdesk_to_customer_copy_flow(client: TestClient) -> None:
     login(client)
     store_response = client.get("/api/store/current")

@@ -37,10 +37,24 @@ LLM 审核命令要求以下变量全部存在：
 当前 PROD 的基线配置口径：
 
 ```bash
-OPENAI_MODEL=mimo-v2.5
-OPENAI_BASE_URL=https://api.xiaomimimo.com/v1
+OPENAI_MODEL=deepseek-v4-flash
+OPENAI_BASE_URL=https://api.deepseek.com
 OPENAI_API_KEY=<当前 PROD 密钥>
 ```
+
+生产 CLI 审核优先使用系统脚本：
+
+```bash
+comm-approve
+```
+
+该脚本等价于进入 `/opt/commentmate/app`、source `/etc/commentmate/commentmate.env`，再执行：
+
+```bash
+/opt/commentmate/venv/bin/commentmate materials review --limit 10
+```
+
+同步 LLM 配置时，只复制 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_BASE_URL` 三项，不要改动生产 `COMMENTMATE_DATABASE_URL`。复制后先做只读验证，再开始正式审核。
 
 - `rename-store <名称>`：修改当前门店展示名称。
 - `reset-password`：交互式重置前台密码。

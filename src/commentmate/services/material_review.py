@@ -75,12 +75,16 @@ class OpenAIReviewSuggester:
         prompt = self._prompt(material)
         with httpx.Client(timeout=self.timeout, trust_env=False) as client:
             response = client.post(
-                f"{self.base_url}/responses",
+                f"{self.base_url}/chat/completions",
                 headers={
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json",
                 },
-                json={"model": self.model, "input": prompt},
+                json={
+                    "model": self.model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                },
             )
             response.raise_for_status()
         payload = response.json()
@@ -105,12 +109,26 @@ class OpenAIReviewSuggester:
 
     @staticmethod
     def _extract_text(payload: dict[str, object]) -> str:
+        choices = payload.get("choices")
+        if isinstance(choices, list):
+            texts: list[str] = []
+            for item in choices:
+                if not isinstance(item, dict):
+                    continue
+                message = item.get("message")
+                if not isinstance(message, dict):
+                    continue
+                content = message.get("content")
+                if isinstance(content, str) and content.strip():
+                    texts.append(content)
+            if texts:
+                return "\n".join(texts)
         output_text = payload.get("output_text")
         if isinstance(output_text, str) and output_text.strip():
             return output_text
         output = payload.get("output")
         if isinstance(output, list):
-            texts: list[str] = []
+            legacy_texts: list[str] = []
             for item in output:
                 if not isinstance(item, dict):
                     continue
@@ -122,9 +140,9 @@ class OpenAIReviewSuggester:
                         continue
                     text = block.get("text")
                     if isinstance(text, str) and text.strip():
-                        texts.append(text)
-            if texts:
-                return "\n".join(texts)
+                        legacy_texts.append(text)
+            if legacy_texts:
+                return "\n".join(legacy_texts)
         raise ValueError("OpenAI response did not contain readable text")
 
 
