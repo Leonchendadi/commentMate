@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from typing import cast
 
 import httpx
+from opencc import OpenCC  # type: ignore[import-untyped]
 from sqlalchemy import Engine, create_engine, select
 from sqlalchemy.orm import Session
 
@@ -24,6 +26,7 @@ VOICE_MARKERS = (
     "性价比超高",
     "超出预期",
 )
+TRADITIONAL_TO_SIMPLIFIED = OpenCC("t2s")
 
 
 @dataclass(frozen=True)
@@ -65,14 +68,35 @@ def _normalize_for_length_check(text: str) -> str:
     return "".join(char for char in text if not char.isspace())
 
 
+def _normalize_review_body(text: str) -> str:
+    return cast(str, TRADITIONAL_TO_SIMPLIFIED.convert(text)).strip()
+
+
+def _latin_letter_count(text: str) -> int:
+    return sum(1 for char in text if char.isascii() and char.isalpha())
+
+
+def _cjk_character_count(text: str) -> int:
+    return sum(1 for char in text if "\u4e00" <= char <= "\u9fff")
+
+
+def _looks_english_source(text: str) -> bool:
+    latin_letters = _latin_letter_count(text)
+    if latin_letters < 8:
+        return False
+    return latin_letters >= _cjk_character_count(text)
+
+
 def _missing_voice_markers(source: str, suggestion: str) -> list[str]:
     return [marker for marker in VOICE_MARKERS if marker in source and marker not in suggestion]
 
 
 def _should_preserve_source_body(source: str, suggestion: str) -> bool:
-    source_body = source.strip()
-    suggestion_body = suggestion.strip()
+    source_body = _normalize_review_body(source)
+    suggestion_body = _normalize_review_body(suggestion)
     if not source_body or source_body == suggestion_body:
+        return False
+    if _looks_english_source(source_body):
         return False
     if _missing_voice_markers(source_body, suggestion_body):
         return True
@@ -119,9 +143,14 @@ class OpenAIReviewSuggester:
             response.raise_for_status()
         payload = response.json()
         suggestion = ReviewSuggestion(**json.loads(self._extract_text(payload)))
+        suggestion = ReviewSuggestion(
+            body=_normalize_review_body(suggestion.body),
+            selling_point_ids=suggestion.selling_point_ids,
+            tone=suggestion.tone,
+        )
         if _should_preserve_source_body(material.body, suggestion.body):
             suggestion = ReviewSuggestion(
-                body=material.body.strip(),
+                body=_normalize_review_body(material.body),
                 selling_point_ids=suggestion.selling_point_ids,
                 tone=suggestion.tone,
             )
@@ -138,6 +167,7 @@ class OpenAIReviewSuggester:
             "正文必须以原文优先，尽量保留原句顺序和措辞；如果原文已经基本通顺，只做标点、空格和明显病句修正。"
             "保留原文里有人说话感的口语表达和情绪尾巴，例如感叹、强调和自然口语评价。"
             "不要为了更像成品文案而重写，不要删弱这些表达。"
+            "最终正文必须统一输出为自然、地道的简体中文；如果原文是繁体中文或英文，也要转成简体中文。"
             "只有在涉及隐私、平台名、用户名、明显不通顺或事实风险时，才允许删除或替换对应片段。"
             "只输出 JSON 对象，不要输出 Markdown。"
             f"selling_point_ids 只能从这些值里选择：{points}。"

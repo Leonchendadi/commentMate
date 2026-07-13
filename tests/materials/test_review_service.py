@@ -234,6 +234,7 @@ def test_openai_review_suggester_prompt_requires_minimal_edits_and_voice_preserv
     assert "最小幅度修订" in prompt
     assert "保留原文里有人说话感的口语表达和情绪尾巴" in prompt
     assert "不要为了更像成品文案而重写" in prompt
+    assert "最终正文必须统一输出为自然、地道的简体中文" in prompt
 
 
 def test_openai_review_suggester_falls_back_to_source_when_llm_strips_voice() -> None:
@@ -280,3 +281,90 @@ def test_openai_review_suggester_falls_back_to_source_when_llm_strips_voice() ->
         selling_point_ids=["location", "clean", "frontdesk"],
         tone="口语化",
     )
+
+
+def test_openai_review_suggester_converts_traditional_chinese_to_simplified() -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key="test-key",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+    )
+    material = PendingMaterial(
+        id="mat-trip",
+        body=(
+            "酒店地理位置優越好找，前台服務好，會根據需求，主動給我們換好升級房間，"
+            "停車很方便，設施較齊全，房間也比較舒適採光好，衞生間乾濕分離，性價比不錯，"
+            "前台服務感覺真的蠻好的"
+        ),
+        source_platform="trip",
+        source_hotel="瑞豪酒店",
+    )
+    traditional_suggestion = {
+        "body": (
+            "酒店地理位置優越好找，前台服務好，會根據需求，主動給我們換好升級房間，"
+            "停車很方便，設施較齊全，房間也比較舒適、採光好，衛生間乾濕分離，性價比不錯，"
+            "前台服務感覺真的蠻好的。"
+        ),
+        "selling_point_ids": ["location", "frontdesk", "parking", "clean"],
+        "tone": "口语化",
+    }
+
+    with patch("commentmate.services.material_review.httpx.Client") as client:
+        response = client.return_value.__enter__.return_value.post.return_value
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(traditional_suggestion, ensure_ascii=False),
+                    }
+                }
+            ]
+        }
+
+        result = suggester.suggest(material)
+
+    assert result.body == (
+        "酒店地理位置优越好找，前台服务好，会根据需求，主动给我们换好升级房间，"
+        "停车很方便，设施较齐全，房间也比较舒适、采光好，卫生间干湿分离，性价比不错，"
+        "前台服务感觉真的蛮好的。"
+    )
+
+
+def test_openai_review_suggester_keeps_chinese_translation_for_english_source() -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key="test-key",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+    )
+    material = PendingMaterial(
+        id="mat-en",
+        body=(
+            "Great location, very helpful front desk, clean room, and convenient parking. "
+            "The stay felt smooth and comfortable."
+        ),
+        source_platform="trip",
+        source_hotel="来源酒店",
+    )
+    translated_suggestion = {
+        "body": "位置很好，前台很热心，房间干净，停车方便，整体住起来顺畅又舒服。",
+        "selling_point_ids": ["location", "frontdesk", "clean", "parking"],
+        "tone": "自然简短",
+    }
+
+    with patch("commentmate.services.material_review.httpx.Client") as client:
+        response = client.return_value.__enter__.return_value.post.return_value
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(translated_suggestion, ensure_ascii=False),
+                    }
+                }
+            ]
+        }
+
+        result = suggester.suggest(material)
+
+    assert result == ReviewSuggestion(**translated_suggestion)
