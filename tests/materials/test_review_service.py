@@ -331,6 +331,51 @@ def test_openai_review_suggester_converts_traditional_chinese_to_simplified() ->
     )
 
 
+def test_openai_review_suggester_converts_hk_variant_characters_to_simplified() -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key="test-key",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+    )
+    material = PendingMaterial(
+        id="mat-trip-hk",
+        body=(
+            "設施：酒店等房間設定很棒👍🏻，東西齊全 衞生：房間衞生打掃的很乾凈，入住很安心 "
+            "環境：安全環境很好， 服務：工作人員服務態度很好，親切熱情，很好"
+        ),
+        source_platform="trip",
+        source_hotel="瑞豪酒店",
+    )
+    traditional_suggestion = {
+        "body": (
+            "设施：酒店等房间设定很棒，东西齐全。衞生：房间衞生打扫得很干净，入住很安心。"
+            "环境：安全环境很好。服务：工作人员服务态度很好，亲切热情，很好。"
+        ),
+        "selling_point_ids": ["clean", "frontdesk"],
+        "tone": "口语化",
+    }
+
+    with patch("commentmate.services.material_review.httpx.Client") as client:
+        response = client.return_value.__enter__.return_value.post.return_value
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(traditional_suggestion, ensure_ascii=False),
+                    }
+                }
+            ]
+        }
+
+        result = suggester.suggest(material)
+
+    assert result.body == (
+        "设施：酒店等房间设定很棒，东西齐全。卫生：房间卫生打扫得很干净，入住很安心。"
+        "环境：安全环境很好。服务：工作人员服务态度很好，亲切热情，很好。"
+    )
+
+
 def test_openai_review_suggester_keeps_chinese_translation_for_english_source() -> None:
     suggester = OpenAIReviewSuggester(
         api_key="test-key",

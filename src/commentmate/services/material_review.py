@@ -26,6 +26,7 @@ VOICE_MARKERS = (
     "性价比超高",
     "超出预期",
 )
+HK_TRADITIONAL_TO_SIMPLIFIED = OpenCC("hk2s")
 TRADITIONAL_TO_SIMPLIFIED = OpenCC("t2s")
 
 
@@ -69,7 +70,8 @@ def _normalize_for_length_check(text: str) -> str:
 
 
 def _normalize_review_body(text: str) -> str:
-    return cast(str, TRADITIONAL_TO_SIMPLIFIED.convert(text)).strip()
+    hk_normalized = cast(str, HK_TRADITIONAL_TO_SIMPLIFIED.convert(text))
+    return cast(str, TRADITIONAL_TO_SIMPLIFIED.convert(hk_normalized)).strip()
 
 
 def _latin_letter_count(text: str) -> int:
