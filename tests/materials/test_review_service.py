@@ -217,3 +217,66 @@ def test_openai_review_suggester_uses_chat_completions_json_mode() -> None:
         "messages": [{"role": "user", "content": suggester._prompt(material)}],
         "response_format": {"type": "json_object"},
     }
+
+
+def test_openai_review_suggester_prompt_requires_minimal_edits_and_voice_preservation() -> None:
+    material = PendingMaterial(
+        id="mat-voice",
+        body="位置好找，房间干净，老板大气！",
+        source_platform="meituan",
+        source_hotel="来源酒店",
+    )
+
+    prompt = OpenAIReviewSuggester(api_key="test-key", model="deepseek-v4-flash", base_url="https://api.deepseek.com")._prompt(
+        material
+    )
+
+    assert "最小幅度修订" in prompt
+    assert "保留原文里有人说话感的口语表达和情绪尾巴" in prompt
+    assert "不要为了更像成品文案而重写" in prompt
+
+
+def test_openai_review_suggester_falls_back_to_source_when_llm_strips_voice() -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key="test-key",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+    )
+    material = PendingMaterial(
+        id="mat-voice",
+        body=(
+            "位置好找 ，房间干净，服务热情，性价比超高，酒店设计感十足，审美在线，"
+            "随手一拍都是大片五星好评这个价格能住到这种品质的酒店，真的是物超所值，老板大气！"
+        ),
+        source_platform="meituan",
+        source_hotel="博瑞酒店",
+    )
+    stripped_voice = {
+        "body": (
+            "位置好找，房间干净，服务热情，性价比超高。酒店设计感十足，审美在线，"
+            "随手一拍都是大片。这个价格能住到这种品质的酒店，物超所值。"
+        ),
+        "selling_point_ids": ["location", "clean", "frontdesk"],
+        "tone": "口语化",
+    }
+
+    with patch("commentmate.services.material_review.httpx.Client") as client:
+        response = client.return_value.__enter__.return_value.post.return_value
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(stripped_voice, ensure_ascii=False),
+                    }
+                }
+            ]
+        }
+
+        result = suggester.suggest(material)
+
+    assert result == ReviewSuggestion(
+        body=material.body,
+        selling_point_ids=["location", "clean", "frontdesk"],
+        tone="口语化",
+    )
