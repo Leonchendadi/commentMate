@@ -68,6 +68,9 @@ def iso_utc(value: datetime) -> str:
 
 def create_app(database_url: str | None = None, initial_password: str | None = None) -> FastAPI:
     load_runtime_env()
+    resolved_database_url = database_url or os.environ.get("COMMENTMATE_DATABASE_URL")
+    if not resolved_database_url:
+        raise ValueError("set COMMENTMATE_DATABASE_URL or pass database_url to create_app")
     app = FastAPI(title="commentMate MVP0 API")
     app.add_middleware(
         CORSMiddleware,
@@ -77,8 +80,7 @@ def create_app(database_url: str | None = None, initial_password: str | None = N
         allow_headers=["*"],
     )
     store = Mvp0Store(
-        database_url
-        or os.environ.get("COMMENTMATE_DATABASE_URL", "sqlite:///./commentmate-dev.db"),
+        resolved_database_url,
         initial_password=initial_password or os.environ.get("COMMENTMATE_INITIAL_PASSWORD"),
     )
     app.state.store = store
@@ -209,4 +211,17 @@ def create_app(database_url: str | None = None, initial_password: str | None = N
     return app
 
 
-app = create_app()
+def _create_unconfigured_app(message: str) -> FastAPI:
+    app = FastAPI(title="commentMate MVP0 API")
+
+    @app.on_event("startup")
+    def fail_unconfigured_startup() -> None:
+        raise RuntimeError(message)
+
+    return app
+
+
+try:
+    app = create_app()
+except ValueError as exc:
+    app = _create_unconfigured_app(str(exc))

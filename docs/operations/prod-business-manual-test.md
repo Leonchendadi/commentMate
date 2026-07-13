@@ -127,17 +127,19 @@ $CM materials recover-export /path/to/materials.jsonl
 如果需要把素材审核后发布到正式评价库，使用：
 
 ```bash
-$CM materials review --limit 10
-$CM materials review --limit 10 --openai-model mimo-v2.5 --openai-base-url https://api.xiaomimimo.com/v1
+comm-approve
+comm-approve --limit 10
 ```
 
 正式环境的当前 LLM 配置口径为：
 
 ```bash
-OPENAI_MODEL=mimo-v2.5
-OPENAI_BASE_URL=https://api.xiaomimimo.com/v1
+OPENAI_MODEL=deepseek-v4-flash
+OPENAI_BASE_URL=https://api.deepseek.com
 OPENAI_API_KEY=<当前 PROD 密钥>
 ```
+
+`comm-approve` 会自动进入 `/opt/commentmate/app`、source `/etc/commentmate/commentmate.env`，再调用 `/opt/commentmate/venv/bin/commentmate materials review`。优先使用该命令，避免误用仓库根目录 `.env` 或本地 `.venv`。
 
 其中 3 项都视为必填。命令会按以下优先级取值：
 
@@ -146,6 +148,8 @@ OPENAI_API_KEY=<当前 PROD 密钥>
 3. 自动加载的 `.env` 或 `/etc/commentmate/commentmate.env`
 
 缺少任一项时，审核命令会直接报错，不再使用代码内置默认值。
+
+如果手动同步 LLM 配置，只复制 `OPENAI_API_KEY`、`OPENAI_MODEL`、`OPENAI_BASE_URL`，不要覆盖生产 `COMMENTMATE_DATABASE_URL`。粘贴 API key 后先做一次只读探活或 `comm-approve --limit 1` 跳过验证，避免复制错误后直接进入生产审核。
 
 命令会按创建顺序读取最多 10 条 `pending_rewrite` 素材，逐条展示原文，并由 LLM 给出正式评论正文、卖点和语气的默认建议。管理员对每条素材可选择：
 

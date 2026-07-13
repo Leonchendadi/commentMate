@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -10,6 +12,8 @@ from commentmate.core.mvp0 import DEFAULT_STORE_ID
 from commentmate.db.models import Base, ImportBatch, Review, ReviewMaterial
 from commentmate.services.material_review import (
     MaterialReviewService,
+    OpenAIReviewSuggester,
+    PendingMaterial,
     ReviewSuggestion,
     validate_review_suggestion,
 )
@@ -154,8 +158,6 @@ def test_validate_review_suggestion_rejects_unknown_fields() -> None:
 
 
 def test_openai_review_suggester_requires_all_llm_settings(monkeypatch: object) -> None:
-    from commentmate.services.material_review import OpenAIReviewSuggester
-
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_MODEL", raising=False)
     monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
@@ -170,3 +172,48 @@ def test_openai_review_suggester_requires_all_llm_settings(monkeypatch: object) 
     monkeypatch.setenv("OPENAI_MODEL", "mimo-v2.5")
     with pytest.raises(ValueError, match="OPENAI_BASE_URL"):
         OpenAIReviewSuggester()
+
+
+def test_openai_review_suggester_uses_chat_completions_json_mode() -> None:
+    suggester = OpenAIReviewSuggester(
+        api_key="test-key",
+        model="deepseek-v4-flash",
+        base_url="https://api.deepseek.com",
+    )
+    material = PendingMaterial(
+        id="mat-1",
+        body="房间很干净，前台很热情，整体住下来比较省心，停车也方便。",
+        source_platform="meituan",
+        source_hotel="来源酒店",
+    )
+    suggestion = {
+        "body": "房间干净整洁，前台接待热情，停车也方便，整体入住过程比较省心。",
+        "selling_point_ids": ["clean", "frontdesk", "parking"],
+        "tone": "自然简短",
+    }
+
+    with patch("commentmate.services.material_review.httpx.Client") as client:
+        response = client.return_value.__enter__.return_value.post.return_value
+        response.raise_for_status.return_value = None
+        response.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(suggestion, ensure_ascii=False),
+                    }
+                }
+            ]
+        }
+
+        result = suggester.suggest(material)
+
+    assert result == ReviewSuggestion(**suggestion)
+    assert client.call_args.kwargs["trust_env"] is False
+    post_call = client.return_value.__enter__.return_value.post.call_args
+    assert post_call.args[0] == "https://api.deepseek.com/chat/completions"
+    assert post_call.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    assert post_call.kwargs["json"] == {
+        "model": "deepseek-v4-flash",
+        "messages": [{"role": "user", "content": suggester._prompt(material)}],
+        "response_format": {"type": "json_object"},
+    }
