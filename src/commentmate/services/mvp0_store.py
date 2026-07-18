@@ -12,6 +12,7 @@ from typing import Any
 
 import bcrypt
 from sqlalchemy import Engine, create_engine, delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from commentmate.core.mvp0 import (
@@ -21,7 +22,16 @@ from commentmate.core.mvp0 import (
     SELLING_POINTS,
     selling_point_names,
 )
-from commentmate.db.models import Account, Base, LoginSession, QrCode, Review, Store, Visit
+from commentmate.db.models import (
+    Account,
+    Base,
+    LoginSession,
+    QrCode,
+    Review,
+    ReviewCopyEvent,
+    Store,
+    Visit,
+)
 from commentmate.services.lifecycle import SHANGHAI, expires_at_for
 
 
@@ -203,10 +213,26 @@ class Mvp0Store:
             pool.extend(r for r in reviews if r.fallback and r not in pool)
             if not pool:
                 return None
-            start = (qr.visit_count * 3) % len(pool)
-            rotated = pool[start:] + pool[:start]
-            candidates = (rotated + pool)[:3]
-            qr.visit_count += 1
+            latest_event_rows = db.execute(
+                select(ReviewCopyEvent.review_id, func.max(ReviewCopyEvent.id))
+                .where(ReviewCopyEvent.store_id == qr.store_id)
+                .group_by(ReviewCopyEvent.review_id)
+            ).tuples()
+            latest_events: dict[str, int] = {
+                review_id: event_id
+                for review_id, event_id in latest_event_rows
+                if event_id is not None
+            }
+            pool.sort(
+                key=lambda review: (
+                    0,
+                    self._aware(review.created_at).timestamp(),
+                    review.id,
+                )
+                if review.id not in latest_events
+                else (1, float(latest_events[review.id]), review.id)
+            )
+            candidates = (pool + pool)[:3]
             visit = Visit(
                 id=secrets.token_urlsafe(10),
                 qr_id=qr.id,
@@ -231,6 +257,28 @@ class Mvp0Store:
             visit = db.get(Visit, visit_id)
             if visit is None or review_id not in visit.candidate_ids:
                 return None
+            qr = db.get(QrCode, visit.qr_id)
+            if qr is None:
+                return None
+            try:
+                with db.begin_nested():
+                    db.add(
+                        ReviewCopyEvent(
+                            store_id=qr.store_id,
+                            review_id=review_id,
+                            visit_id=visit.id,
+                        )
+                    )
+                    db.flush()
+            except IntegrityError:
+                duplicate_event_id = db.scalar(
+                    select(ReviewCopyEvent.id).where(
+                        ReviewCopyEvent.visit_id == visit.id,
+                        ReviewCopyEvent.review_id == review_id,
+                    )
+                )
+                if duplicate_event_id is None:
+                    raise
             visit.copied_review_id = review_id
             visit.copied_at = datetime.now(UTC)
             db.commit()
@@ -365,6 +413,7 @@ class Mvp0Store:
         with Session(self.engine) as db:
             qr_ids = list(db.scalars(select(QrCode.id).where(QrCode.store_id == store_id)))
             if qr_ids:
+                db.execute(delete(ReviewCopyEvent).where(ReviewCopyEvent.store_id == store_id))
                 db.execute(delete(Visit).where(Visit.qr_id.in_(qr_ids)))
                 db.execute(delete(QrCode).where(QrCode.id.in_(qr_ids)))
             db.commit()

@@ -21,3 +21,9 @@ def test_fresh_database_upgrades_through_material_migration(tmp_path: Path) -> N
         set(constraint["column_names"])
         for constraint in inspector.get_unique_constraints("review_copy_events")
     ]
+
+    command.downgrade(config, "20260711_02")
+
+    downgraded = inspect(create_engine(database_url))
+    assert "review_copy_events" not in downgraded.get_table_names()
+    assert "created_at" not in {column["name"] for column in downgraded.get_columns("reviews")}
