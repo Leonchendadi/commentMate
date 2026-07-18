@@ -129,15 +129,32 @@ def test_business_day_expiry(created_at: datetime, expected_expiry: str) -> None
     assert expires_at_for(created_at).isoformat() == expected_expiry
 
 
-def test_consecutive_visits_rotate_candidates(client: TestClient) -> None:
+def test_consecutive_visits_without_copy_keep_candidate_order(client: TestClient) -> None:
     login(client)
     qr_id = client.post("/api/qrcodes", json={"sellingPointIds": ["clean"]}).json()["data"]["id"]
 
     first = client.post(f"/api/qrcodes/{qr_id}/visits").json()["data"]
     second = client.post(f"/api/qrcodes/{qr_id}/visits").json()["data"]
-    assert [item["id"] for item in first["candidates"]] != [
+    assert [item["id"] for item in first["candidates"]] == [
         item["id"] for item in second["candidates"]
     ]
+
+
+def test_copy_moves_review_behind_unused_candidates(client: TestClient) -> None:
+    login(client)
+    qr_id = client.post("/api/qrcodes", json={"sellingPointIds": ["clean"]}).json()["data"]["id"]
+
+    first = client.post(f"/api/qrcodes/{qr_id}/visits").json()["data"]
+    first_ids = [item["id"] for item in first["candidates"]]
+    copy_response = client.post(
+        f"/api/visits/{first['id']}/copy", json={"reviewId": first_ids[0]}
+    )
+    assert copy_response.status_code == 200
+
+    second = client.post(f"/api/qrcodes/{qr_id}/visits").json()["data"]
+    second_ids = [item["id"] for item in second["candidates"]]
+    assert second_ids[:2] == first_ids[1:]
+    assert first_ids[0] not in second_ids
 
 
 def test_seed_inventory_is_large_enough_for_internal_trial(client: TestClient) -> None:
