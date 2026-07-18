@@ -18,14 +18,39 @@ describe('LoginView', () => {
     login.mockReset()
   })
 
-  it('logs the frontdesk account in and opens the workspace', async () => {
+  it('starts with an empty editable phone field', () => {
+    const wrapper = mount(LoginView)
+    const phoneInput = wrapper.get('input[type="tel"]')
+
+    expect(phoneInput.attributes('readonly')).toBeUndefined()
+    expect((phoneInput.element as HTMLInputElement).value).toBe('')
+  })
+
+  it('requires both phone and password before enabling login', async () => {
+    const wrapper = mount(LoginView)
+    const phoneInput = wrapper.get('input[type="tel"]')
+    const passwordInput = wrapper.get('input[type="password"]')
+    const submitButton = wrapper.get('button[type="submit"]')
+
+    expect(phoneInput.attributes('required')).toBeDefined()
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await passwordInput.setValue('secret-value')
+    expect(submitButton.attributes('disabled')).toBeDefined()
+
+    await phoneInput.setValue('13878874988')
+    expect(submitButton.attributes('disabled')).toBeUndefined()
+  })
+
+  it('logs the entered frontdesk account in and opens the workspace', async () => {
     login.mockResolvedValue(undefined)
     const wrapper = mount(LoginView)
 
+    await wrapper.get('input[type="tel"]').setValue('13878874988')
     await wrapper.get('input[type="password"]').setValue('secret-value')
     await wrapper.get('form').trigger('submit')
 
-    expect(login).toHaveBeenCalledWith('13800001111', 'secret-value')
+    expect(login).toHaveBeenCalledWith('13878874988', 'secret-value')
     expect(push).toHaveBeenCalledWith({ name: 'frontdesk' })
   })
 
