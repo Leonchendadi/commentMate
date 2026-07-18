@@ -109,4 +109,3 @@ records.
 - Concurrent copy requests do not lose queue events.
 - Newly added reviews enter the never-used section in stable inventory order.
 - `PATH="$PWD/.venv/bin:$PATH" make lint` and `PATH="$PWD/.venv/bin:$PATH" make test` pass.
-
