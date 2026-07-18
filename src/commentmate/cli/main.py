@@ -83,8 +83,9 @@ def _run_material_review(
         suggestion = review_service.build_suggestion(material)
         _print_review_suggestion(suggestion)
         final_suggestion: ReviewSuggestion | None = None
+        deleted = False
         while True:
-            action = input("选择操作 [1=接受 2=修改后接受 3=跳过]: ").strip()
+            action = input("选择操作 [1=接受 2=修改后接受 3=跳过 4=删除明显差评]: ").strip()
             if action == "1":
                 final_suggestion = suggestion
                 break
@@ -94,7 +95,14 @@ def _run_material_review(
             if action == "3":
                 final_suggestion = None
                 break
-            print("无效输入，请输入 1、2 或 3。")
+            if action == "4":
+                review_service.delete_pending_material(material.id)
+                deleted = True
+                break
+            print("无效输入，请输入 1、2、3 或 4。")
+        if deleted:
+            print(f"已删除 {material.id}")
+            continue
         if final_suggestion is None:
             print(f"已跳过 {material.id}")
             continue
