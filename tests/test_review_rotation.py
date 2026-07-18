@@ -24,10 +24,12 @@ def replace_reviews(
     *,
     fallback: bool = False,
     selling_points: list[str] | None = None,
+    disable_existing: bool = True,
 ) -> None:
     created_at = datetime(2026, 7, 18, tzinfo=UTC)
     with Session(store.engine) as db:
-        db.execute(update(Review).values(enabled=False))
+        if disable_existing:
+            db.execute(update(Review).values(enabled=False))
         for index, review_id in enumerate(review_ids):
             db.add(
                 Review(
@@ -48,6 +50,43 @@ def candidate_ids(store: Mvp0Store, qr_id: str) -> list[str]:
     visit = store.create_visit(qr_id)
     assert visit is not None
     return visit.candidate_ids
+
+
+def test_store_reviews_remain_ahead_of_older_fallbacks(review_store: Mvp0Store) -> None:
+    replace_reviews(
+        review_store,
+        ["fallback-a", "fallback-b", "fallback-c"],
+        fallback=True,
+    )
+    replace_reviews(
+        review_store,
+        ["store-a", "store-b", "store-c", "store-d"],
+        disable_existing=False,
+    )
+    qr = review_store.create_qrcode(DEFAULT_STORE_ID, ["clean"])
+
+    assert candidate_ids(review_store, qr.id) == ["store-a", "store-b", "store-c"]
+    first = review_store.create_visit(qr.id)
+    assert first is not None
+    review_store.mark_copied(first.id, "store-a")
+
+    assert candidate_ids(review_store, qr.id) == ["store-b", "store-c", "store-d"]
+
+
+def test_fallbacks_only_fill_missing_store_candidates(review_store: Mvp0Store) -> None:
+    replace_reviews(
+        review_store,
+        ["fallback-a", "fallback-b", "fallback-c"],
+        fallback=True,
+    )
+    replace_reviews(
+        review_store,
+        ["store-a", "store-b"],
+        disable_existing=False,
+    )
+    qr = review_store.create_qrcode(DEFAULT_STORE_ID, ["clean"])
+
+    assert candidate_ids(review_store, qr.id) == ["store-a", "store-b", "fallback-a"]
 
 
 def test_selling_point_combinations_share_store_queue(review_store: Mvp0Store) -> None:
