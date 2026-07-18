@@ -140,6 +140,16 @@ def test_consecutive_visits_without_copy_keep_candidate_order(client: TestClient
     ]
 
 
+def test_public_visit_prefers_store_reviews_over_fallbacks(client: TestClient) -> None:
+    login(client)
+    qr_id = client.post("/api/qrcodes", json={"sellingPointIds": ["clean"]}).json()["data"]["id"]
+
+    visit = client.post(f"/api/qrcodes/{qr_id}/visits").json()["data"]
+
+    assert len(visit["candidates"]) == 3
+    assert all(candidate["fallback"] is False for candidate in visit["candidates"])
+
+
 def test_copy_moves_review_behind_unused_candidates(client: TestClient) -> None:
     login(client)
     qr_id = client.post("/api/qrcodes", json={"sellingPointIds": ["clean"]}).json()["data"]["id"]

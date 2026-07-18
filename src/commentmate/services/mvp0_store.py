@@ -209,9 +209,9 @@ class Mvp0Store:
                 ),
                 reverse=True,
             )
-            pool = [r for r in ranked if selected & set(r.selling_point_ids)]
-            pool.extend(r for r in reviews if r.fallback and r not in pool)
-            if not pool:
+            store_pool = [r for r in ranked if selected & set(r.selling_point_ids)]
+            fallback_pool = [r for r in reviews if r.fallback]
+            if not store_pool and not fallback_pool:
                 return None
             latest_event_rows = db.execute(
                 select(ReviewCopyEvent.review_id, func.max(ReviewCopyEvent.id))
@@ -223,16 +223,23 @@ class Mvp0Store:
                 for review_id, event_id in latest_event_rows
                 if event_id is not None
             }
-            pool.sort(
-                key=lambda review: (
-                    0,
-                    self._aware(review.created_at).timestamp(),
-                    review.id,
+
+            def queue_key(review: Review) -> tuple[int, float, str]:
+                return (
+                    (
+                        0,
+                        self._aware(review.created_at).timestamp(),
+                        review.id,
+                    )
+                    if review.id not in latest_events
+                    else (1, float(latest_events[review.id]), review.id)
                 )
-                if review.id not in latest_events
-                else (1, float(latest_events[review.id]), review.id)
-            )
-            candidates = (pool + pool)[:3]
+
+            store_pool.sort(key=queue_key)
+            fallback_pool.sort(key=queue_key)
+            candidates = store_pool[:3]
+            candidates.extend(fallback_pool[: 3 - len(candidates)])
+            candidates = (candidates + candidates)[:3]
             visit = Visit(
                 id=secrets.token_urlsafe(10),
                 qr_id=qr.id,
