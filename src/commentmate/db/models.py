@@ -4,7 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -65,6 +77,27 @@ class Review(Base):
     tone: Mapped[str] = mapped_column(String(64))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     fallback: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ReviewCopyEvent(Base):
+    __tablename__ = "review_copy_events"
+    __table_args__ = (
+        UniqueConstraint("visit_id", "review_id", name="uq_review_copy_event_visit_review"),
+        Index("ix_review_copy_events_store_review_id", "store_id", "review_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
+    )
+    store_id: Mapped[str] = mapped_column(ForeignKey("stores.id"))
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id"))
+    visit_id: Mapped[str] = mapped_column(ForeignKey("visits.id"))
+    copied_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class ImportBatch(Base):

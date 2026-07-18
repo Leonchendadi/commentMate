@@ -85,3 +85,17 @@ def test_material_exact_fingerprint_is_unique() -> None:
             db.rollback()
         else:
             raise AssertionError("duplicate exact fingerprint must fail")
+
+
+def test_review_copy_event_schema_is_store_scoped_and_idempotent() -> None:
+    event_table = Base.metadata.tables["review_copy_events"]
+
+    assert {"id", "store_id", "review_id", "visit_id", "copied_at"} == set(
+        event_table.columns.keys()
+    )
+    assert {"visit_id", "review_id"} in [
+        {column.name for column in constraint.columns}
+        for constraint in event_table.constraints
+        if constraint.__class__.__name__ == "UniqueConstraint"
+    ]
+    assert "created_at" in Base.metadata.tables["reviews"].columns

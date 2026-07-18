@@ -12,5 +12,12 @@ def test_fresh_database_upgrades_through_material_migration(tmp_path: Path) -> N
 
     command.upgrade(config, "head")
 
-    tables = set(inspect(create_engine(database_url)).get_table_names())
+    inspector = inspect(create_engine(database_url))
+    tables = set(inspector.get_table_names())
     assert {"reviews", "material_import_batches", "review_materials"} <= tables
+    assert "review_copy_events" in tables
+    assert "created_at" in {column["name"] for column in inspector.get_columns("reviews")}
+    assert {"visit_id", "review_id"} in [
+        set(constraint["column_names"])
+        for constraint in inspector.get_unique_constraints("review_copy_events")
+    ]
