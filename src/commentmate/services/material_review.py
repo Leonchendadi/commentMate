@@ -251,6 +251,16 @@ class MaterialReviewService:
         validate_review_suggestion(suggestion)
         return suggestion
 
+    def delete_pending_material(self, material_id: str) -> None:
+        with Session(self.engine) as db:
+            material = db.get(ReviewMaterial, material_id)
+            if material is None:
+                raise ValueError("material not found")
+            if material.status != "pending_rewrite":
+                raise ValueError(f"material is not deletable: {material.status}")
+            db.delete(material)
+            db.commit()
+
     def publish_review(self, material_id: str, suggestion: ReviewSuggestion) -> Review:
         validate_review_suggestion(suggestion)
         review_id = f"approved_{material_id}"

@@ -12,6 +12,7 @@ class FakeReviewService:
         self.database_url = database_url
         self.suggester = suggester
         self.published: list[tuple[str, ReviewSuggestion]] = []
+        self.deleted: list[str] = []
 
     def list_pending_materials(self, limit: int) -> list[PendingMaterial]:
         assert limit == 10
@@ -35,6 +36,9 @@ class FakeReviewService:
     def publish_review(self, material_id: str, suggestion: ReviewSuggestion) -> object:
         self.published.append((material_id, suggestion))
         return type("PublishedReview", (), {"id": f"approved_{material_id}"})()
+
+    def delete_pending_material(self, material_id: str) -> None:
+        self.deleted.append(material_id)
 
 
 def test_cli_review_accepts_llm_suggestion_and_publishes(
@@ -73,3 +77,34 @@ def test_cli_review_accepts_llm_suggestion_and_publishes(
             ),
         )
     ]
+
+
+def test_cli_review_deletes_negative_material_without_publishing(
+    monkeypatch: object, tmp_path: Path, capsys: object
+) -> None:
+    database_url = f"sqlite:///{tmp_path / 'cli-review.db'}"
+    service = FakeReviewService(database_url)
+    monkeypatch.setattr(
+        "commentmate.cli.main.MaterialReviewService",
+        lambda *args, **kwargs: service,
+    )
+    monkeypatch.setattr(
+        "commentmate.cli.main.OpenAIReviewSuggester",
+        lambda *args, **kwargs: object(),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["commentmate", "--database-url", database_url, "materials", "review"],
+    )
+    inputs = iter(["4", "3"])
+    prompts: list[str] = []
+    monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or next(inputs))
+
+    main()
+
+    output = capsys.readouterr().out
+    assert prompts == ["选择操作 [1=接受 2=修改后接受 3=跳过 4=删除明显差评]: "]
+    assert "已删除 mat-1" in output
+    assert service.deleted == ["mat-1"]
+    assert service.published == []

@@ -84,6 +84,19 @@ def test_pending_materials_are_limited_and_sorted(review_service: MaterialReview
     assert [item.id for item in materials] == ["mat-1"]
 
 
+def test_delete_pending_material_removes_only_current_material(
+    review_service: MaterialReviewService,
+) -> None:
+    review_service.delete_pending_material("mat-1")
+
+    with Session(review_service.engine) as db:
+        deleted = db.get(ReviewMaterial, "mat-1")
+        untouched = db.get(ReviewMaterial, "mat-2")
+    assert deleted is None
+    assert untouched is not None
+    assert [item.id for item in review_service.list_pending_materials()] == ["mat-2"]
+
+
 def test_publish_review_creates_review_and_marks_material_approved(
     review_service: MaterialReviewService,
 ) -> None:
