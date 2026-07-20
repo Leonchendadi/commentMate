@@ -18,6 +18,7 @@ from commentmate.services.material_review import (
     ReviewSuggestion,
 )
 from commentmate.services.mvp0_store import Mvp0Store
+from commentmate.services.review_edit import ReviewEditService
 from commentmate.utils.trip_reviews import fetch_trip_reviews
 
 
@@ -140,6 +141,15 @@ def main() -> None:
     review_materials.add_argument("--openai-api-key")
     review_materials.add_argument("--openai-model")
     review_materials.add_argument("--openai-base-url")
+    reviews_parser = sub.add_parser("reviews")
+    review_sub = reviews_parser.add_subparsers(dest="reviews_command", required=True)
+    export_reviews = review_sub.add_parser("export-edit")
+    export_reviews.add_argument("output", type=Path)
+    export_reviews.add_argument("--store", required=True)
+    import_reviews = review_sub.add_parser("import-edit")
+    import_reviews.add_argument("input", type=Path)
+    import_reviews.add_argument("--store", required=True)
+    import_reviews.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if not args.database_url:
         parser.error("set COMMENTMATE_DATABASE_URL or pass --database-url")
@@ -189,6 +199,19 @@ def main() -> None:
                 openai_model=args.openai_model,
                 openai_base_url=args.openai_base_url,
             )
+        return
+    if args.command == "reviews":
+        review_edit_service = ReviewEditService(args.database_url)
+        if args.reviews_command == "export-edit":
+            export_report = review_edit_service.export_reviews(args.store, args.output)
+            print(json.dumps(export_report.__dict__, ensure_ascii=False))
+        else:
+            import_report = review_edit_service.import_reviews(
+                args.store,
+                args.input,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(import_report.__dict__, ensure_ascii=False))
         return
     store = Mvp0Store(args.database_url)
     if args.command == "rename-store":
