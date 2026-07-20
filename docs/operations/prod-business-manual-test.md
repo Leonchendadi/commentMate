@@ -160,6 +160,36 @@ OPENAI_API_KEY=<当前 PROD 密钥>
 
 只有确认接受后，系统才会把评论写入正式 `reviews` 表，并把对应素材标记为 `approved`。LLM 建议可能误判卖点或润色过度，发布前必须人工最终确认。
 
+### 批量修改门店专属正式评论正文
+
+需要集中清理“瑞豪国际酒店”正式评论中的负面措辞时，先导出该门店的评论：
+
+```bash
+$CM reviews export-edit --store ruihao-international /tmp/ruihao-reviews.jsonl
+```
+
+导出不会修改数据库。每行的 `edited_body` 默认等于 `original_body`，正常评论不需要操作；
+只修改确实含负面措辞的 `edited_body`。不要修改或删除 `review_id`、`original_body`、
+`original_hash`，也不要增加其他字段，否则导入会拒绝整个文件。
+
+修改后必须先执行只读检查：
+
+```bash
+$CM reviews import-edit --store ruihao-international /tmp/ruihao-reviews.jsonl --dry-run
+```
+
+检查输出中的 `changed_count` 是否等于实际修改数量，`unchanged_count` 是否合理。dry-run
+不会写数据库。确认后再正式导入同一个文件：
+
+```bash
+$CM reviews import-edit --store ruihao-international /tmp/ruihao-reviews.jsonl
+```
+
+正式导入只更新该门店已有正式评论的正文，所有修改在同一事务中完成；任意一行无效时整批
+不写入。若导出后数据库正文已变化，旧文件会因冲突被拒绝，此时保留旧文件作为操作记录，
+换一个新文件名重新导出并审核。命令不会新增、删除、启用或停用评论，也不会修改卖点、语气
+或原始素材。
+
 ## 5. 运维 QA
 
 ### Q：如何增加一个“账号-酒店”？
