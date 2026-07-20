@@ -63,7 +63,7 @@ git diff --check
 
 Expected: every command exits 0.
 
-- [ ] **Step 6: Commit the implementation**
+- [x] **Step 6: Commit the implementation**
 
 ```bash
 git add frontend/src/views/FrontdeskView.vue frontend/src/views/FrontdeskView.spec.ts docs/superpowers/plans/2026-07-20-random-selling-point-selection.md
