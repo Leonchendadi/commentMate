@@ -93,9 +93,7 @@ class ReviewEditService:
                     )
                 stream.flush()
                 os.fsync(stream.fileno())
-            if output.exists():
-                raise FileExistsError(output)
-            os.replace(temp, output)
+            os.link(temp, output)
         finally:
             if temp.exists():
                 temp.unlink()

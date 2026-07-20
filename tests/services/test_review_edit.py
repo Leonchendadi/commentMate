@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,25 @@ def test_export_reviews_refuses_existing_output(tmp_path: Path) -> None:
         service.export_reviews("ruihao-international", output)
 
     assert output.read_text(encoding="utf-8") == "keep me"
+
+
+def test_export_reviews_does_not_overwrite_file_created_during_export(
+    monkeypatch: object, tmp_path: Path
+) -> None:
+    service = ReviewEditService(_database_url(tmp_path))
+    output = tmp_path / "raced.jsonl"
+    original_link = os.link
+
+    def create_competing_file_then_link(source: Path, destination: Path) -> None:
+        destination.write_text("created by another process", encoding="utf-8")
+        original_link(source, destination)
+
+    monkeypatch.setattr("commentmate.services.review_edit.os.link", create_competing_file_then_link)
+
+    with pytest.raises(FileExistsError):
+        service.export_reviews("ruihao-international", output)
+
+    assert output.read_text(encoding="utf-8") == "created by another process"
 
 
 @pytest.mark.parametrize("store_id", ["missing-store", "empty-store"])
