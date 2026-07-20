@@ -13,6 +13,15 @@ const error = ref('')
 
 const canGenerate = computed(() => selectedIds.value.length > 0 && !generating.value)
 
+function randomSellingPointIds(points: SellingPoint[], limit = 3): string[] {
+  const shuffled = [...points]
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1))
+    ;[shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex]!, shuffled[index]!]
+  }
+  return shuffled.slice(0, limit).map((point) => point.id)
+}
+
 function togglePoint(pointId: string) {
   if (selectedIds.value.includes(pointId)) {
     selectedIds.value = selectedIds.value.filter((id) => id !== pointId)
@@ -41,7 +50,7 @@ onMounted(async () => {
     const store = await getCurrentStore()
     storeName.value = store.name
     sellingPoints.value = store.sellingPoints
-    selectedIds.value = store.defaultSellingPointIds
+    selectedIds.value = randomSellingPointIds(store.sellingPoints)
   } catch {
     error.value = '无法连接服务，请确认 API 已启动。'
   } finally {
