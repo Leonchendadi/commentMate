@@ -72,6 +72,19 @@ def _read_jsonl(path: Path) -> list[dict[str, str]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _write_jsonl(path: Path, rows: list[dict[str, str]]) -> None:
+    path.write_text(
+        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def _review_bodies(database_url: str) -> dict[str, str]:
+    engine = create_engine(database_url)
+    with Session(engine) as db:
+        return {review.id: review.body for review in db.scalars(select(Review))}
+
+
 def test_export_reviews_is_store_scoped_stable_and_read_only(tmp_path: Path) -> None:
     database_url = _database_url(tmp_path)
     service = ReviewEditService(database_url)
@@ -130,3 +143,145 @@ def test_export_reviews_rejects_missing_or_empty_store(tmp_path: Path, store_id:
         service.export_reviews(store_id, output)
 
     assert not output.exists()
+
+
+def test_import_reviews_dry_run_reports_without_writing(tmp_path: Path) -> None:
+    database_url = _database_url(tmp_path)
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / "dry-run.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    rows[0]["edited_body"] = "房间整体住下来还不错，前台办理入住速度快，工作人员沟通也很顺畅。"
+    _write_jsonl(input_path, rows)
+    before = _review_bodies(database_url)
+
+    report = service.import_reviews("ruihao-international", input_path, dry_run=True)
+
+    assert report.store_id == "ruihao-international"
+    assert report.input_count == 2
+    assert report.changed_count == 1
+    assert report.unchanged_count == 1
+    assert report.dry_run is True
+    assert _review_bodies(database_url) == before
+
+
+def test_import_reviews_updates_all_changed_rows_atomically(tmp_path: Path) -> None:
+    database_url = _database_url(tmp_path)
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / "import.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    rows[0]["edited_body"] = "房间整体体验不错，入住办理速度比较快，前台工作人员沟通顺畅。"
+    rows[1]["edited_body"] = "晚上休息比较安静，房间收拾得整洁，整个入住过程也比较顺利。"
+    _write_jsonl(input_path, rows)
+
+    report = service.import_reviews("ruihao-international", input_path)
+
+    assert report.changed_count == 2
+    assert report.unchanged_count == 0
+    assert report.dry_run is False
+    bodies = _review_bodies(database_url)
+    assert bodies["review-a"] == rows[0]["edited_body"]
+    assert bodies["review-b"] == rows[1]["edited_body"]
+    assert bodies["other-review"].startswith("其他门店")
+
+
+@pytest.mark.parametrize(
+    ("content", "error"),
+    [
+        ("", "empty"),
+        ("not-json\n", "line 1"),
+        (json.dumps({"review_id": "review-a"}) + "\n", "fields"),
+    ],
+)
+def test_import_reviews_rejects_invalid_jsonl(
+    tmp_path: Path, content: str, error: str
+) -> None:
+    service = ReviewEditService(_database_url(tmp_path))
+    input_path = tmp_path / "invalid.jsonl"
+    input_path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=error):
+        service.import_reviews("ruihao-international", input_path, dry_run=True)
+
+
+def test_import_reviews_rejects_duplicate_ids(tmp_path: Path) -> None:
+    database_url = _database_url(tmp_path)
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / "duplicate.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    _write_jsonl(input_path, [rows[0], rows[0]])
+
+    with pytest.raises(ValueError, match="duplicate review_id"):
+        service.import_reviews("ruihao-international", input_path, dry_run=True)
+
+
+@pytest.mark.parametrize("case", ["hash", "stale", "missing", "cross-store", "fallback"])
+def test_import_reviews_rejects_identity_and_conflict_errors(tmp_path: Path, case: str) -> None:
+    database_url = _database_url(tmp_path)
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / f"{case}.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    if case == "hash":
+        rows[0]["original_hash"] = "0" * 64
+    elif case == "stale":
+        engine = create_engine(database_url)
+        with Session(engine) as db:
+            review = db.get(Review, rows[0]["review_id"])
+            assert review is not None
+            review.body = "数据库中的正文已经由另一名操作员修改，旧文件不能覆盖这次新修改。"
+            db.commit()
+    elif case == "missing":
+        rows[0]["review_id"] = "missing-review"
+    elif case == "cross-store":
+        rows[0]["review_id"] = "other-review"
+    else:
+        rows[0]["review_id"] = "fallback-review"
+    _write_jsonl(input_path, rows)
+
+    with pytest.raises(ValueError):
+        service.import_reviews("ruihao-international", input_path, dry_run=True)
+
+
+def test_import_reviews_validates_only_changed_body_length(tmp_path: Path) -> None:
+    database_url = _database_url(tmp_path)
+    engine = create_engine(database_url)
+    with Session(engine) as db:
+        legacy = db.get(Review, "review-b")
+        assert legacy is not None
+        legacy.body = "旧短评"
+        db.commit()
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / "length.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    rows[0]["edited_body"] = "太短"
+    _write_jsonl(input_path, rows)
+
+    with pytest.raises(ValueError, match="at least 20"):
+        service.import_reviews("ruihao-international", input_path, dry_run=True)
+
+    rows[0]["edited_body"] = "这条修改后的评论长度足够，可以通过新的正文长度校验并正常导入。"
+    _write_jsonl(input_path, rows)
+    report = service.import_reviews("ruihao-international", input_path, dry_run=True)
+    assert report.changed_count == 1
+    assert report.unchanged_count == 1
+
+
+def test_import_reviews_rolls_back_when_any_row_is_invalid(tmp_path: Path) -> None:
+    database_url = _database_url(tmp_path)
+    service = ReviewEditService(database_url)
+    input_path = tmp_path / "rollback.jsonl"
+    service.export_reviews("ruihao-international", input_path)
+    rows = _read_jsonl(input_path)
+    rows[0]["edited_body"] = "第一条评论已经修改为合规长度，但第二条无效时也不能单独写入数据库。"
+    rows[1]["edited_body"] = "太短"
+    _write_jsonl(input_path, rows)
+    before = _review_bodies(database_url)
+
+    with pytest.raises(ValueError, match="at least 20"):
+        service.import_reviews("ruihao-international", input_path)
+
+    assert _review_bodies(database_url) == before
